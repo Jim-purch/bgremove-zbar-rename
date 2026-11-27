@@ -199,28 +199,25 @@ class BackgroundRemoverApp:
             resized_count = self.resize_images_in_folder(output_folder, 700)
             self.log_message(f"图片压缩完成，共缩放 {resized_count} 张图片")
 
-            backgrounds = {
-                "TMT": os.path.join(os.getcwd(), "models", "background", "TMT.jpg"),
-                "BAT": os.path.join(os.getcwd(), "models", "background", "BAT.png"),
-                "white": os.path.join(os.getcwd(), "models", "background", "white.png")
-            }
+            backgrounds = self.load_backgrounds()
+            self.log_message(f"已加载 {len(backgrounds)} 个背景模板: {', '.join(backgrounds.keys())}")
 
             for img_file in os.listdir(output_folder):
                 if img_file.lower().endswith('.png'):
                     base_name = os.path.splitext(img_file)[0]
                     img_path = os.path.join(output_folder, img_file)
 
-                    for suffix, bg_path in backgrounds.items():
+                    for suffix, bg_source in backgrounds.items():
                         output_image = os.path.join(output_folder, f"{base_name}.{suffix}.jpg")
                         # 使用PIL进行图片合成（避免Windows命令行转义问题）
-                        self.composite_image_on_background(bg_path, img_path, output_image)
+                        self.composite_image_on_background(bg_source, img_path, output_image)
 
             for img_file in os.listdir(output_folder):
                 if img_file.lower().endswith('.png'):
                     os.remove(os.path.join(output_folder, img_file))
 
             self.copy_input_to_output(input_folder, output_folder)
-            self.run_barcode_processing(output_folder)
+            self.run_barcode_processing(output_folder, bg_names=list(backgrounds.keys()))
 
             messagebox.showinfo("完成", "压缩增加背景执行完成。")
             self.progress_label.config(text="压缩增加背景执行完成。")
@@ -239,8 +236,12 @@ class BackgroundRemoverApp:
         except Exception as e:
             self.log_message(f"复制文件时出错: {e}")
 
-    def run_barcode_processing(self, output_folder):
+    def run_barcode_processing(self, output_folder, bg_names=None):
         self.log_message("开始处理条形码识别...")
+
+        if bg_names is None:
+            bg_names = list(self.load_backgrounds().keys())
+        excluded_suffixes = tuple(f".{name.lower()}.jpg" for name in bg_names)
 
         def decode_barcode(image_path):
             zbarimg_path = os.getenv("ZBARIMG_PATH") or shutil.which("zbarimg") or r"C:\Program Files (x86)\ZBar\bin\zbarimg.exe"
@@ -282,8 +283,11 @@ class BackgroundRemoverApp:
             time.sleep(1)
 
         def get_images_sorted_by_name(folder_path):
-            images = [f for f in os.listdir(folder_path) 
-                    if f.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp', '.tiff')) and 'white' not in f.lower()]
+            images = [
+                f for f in os.listdir(folder_path)
+                if f.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp', '.tiff'))
+                and not any(f.lower().endswith(suffix) for suffix in excluded_suffixes)
+            ]
             images.sort(key=lambda x: x.lower())
             return images
 
@@ -345,30 +349,41 @@ class BackgroundRemoverApp:
                     oe_code, match_code = parts
                     match_table[oe_code.strip()] = match_code.strip()
 
+        categories = list(self.load_backgrounds().keys()) or ["white"]
+        match_categories = sorted(categories, key=len, reverse=True)
+        primary_category = os.getenv("PRIMARY_BG_CATEGORY", "white").strip() or "white"
+
         error_file_path = os.path.join(new_folder_path, "error.txt")
+        if os.path.exists(error_file_path):
+            os.remove(error_file_path)
 
         # 遍历 NewFolder 目录中的每个子文件夹
         for subfolder_name in os.listdir(new_folder_path):
+            if subfolder_name == "batch_upload_output":
+                continue
             subfolder_path = os.path.join(new_folder_path, subfolder_name)
             if os.path.isdir(subfolder_path):
-                # 为每个子文件夹创建 BAT、TMT、white 目录
-                for category in ["BAT", "TMT", "white"]:
+                # 为每个子文件夹动态创建已发现的背景分类目录
+                for category in categories:
                     category_folder = os.path.join(subfolder_path, category)
                     if not os.path.exists(category_folder):
                         os.mkdir(category_folder)
 
-                # 移动图片到对应的目录
+                # 移动图片到对应的分类目录并统一调整为 800x800
                 for image_file in os.listdir(subfolder_path):
                     image_path = os.path.join(subfolder_path, image_file)
                     if os.path.isfile(image_path):
-                        if "BAT" in image_file:
-                            shutil.move(image_path, os.path.join(subfolder_path, "BAT", image_file))
-                            self.resize_image_to_800(os.path.join(subfolder_path, "BAT", image_file))  # 压缩到800x800
-                        elif "TMT" in image_file:
-                            shutil.move(image_path, os.path.join(subfolder_path, "TMT", image_file))
-                            self.resize_image_to_800(os.path.join(subfolder_path, "TMT", image_file))  # 压缩到800x800
-                        elif "white" in image_file:
-                            shutil.move(image_path, os.path.join(subfolder_path, "white", image_file))
+                        lower_name = image_file.lower()
+                        matched_category = None
+                        for category in match_categories:
+                            cat_lower = category.lower()
+                            if lower_name.endswith(f".{cat_lower}.jpg") or f".{cat_lower}." in lower_name:
+                                matched_category = category
+                                break
+                        if matched_category:
+                            dest_path = os.path.join(subfolder_path, matched_category, image_file)
+                            shutil.move(image_path, dest_path)
+                            self.resize_image_to_800(dest_path)
 
         # 创建批量上传输出文件夹
         batch_folder = os.path.join(new_folder_path, "batch_upload_output")
@@ -378,32 +393,48 @@ class BackgroundRemoverApp:
 
         # 执行文件重命名和复制操作
         for subfolder_name in os.listdir(new_folder_path):
-            if subfolder_name != "batch_upload_output":
-                subfolder_path = os.path.join(new_folder_path, subfolder_name)
-                oe_code = subfolder_name
+            if subfolder_name == "batch_upload_output":
+                continue
+            subfolder_path = os.path.join(new_folder_path, subfolder_name)
+            if not os.path.isdir(subfolder_path):
+                continue
+            oe_code = subfolder_name
 
-                match_code = match_table.get(oe_code)
-                if not match_code:
-                    with open(error_file_path, 'a', encoding='utf-8') as error_file:
-                        error_file.write(f"Error: No match code found for folder '{oe_code}'\n")
+            match_code = match_table.get(oe_code)
+            if not match_code:
+                with open(error_file_path, 'a', encoding='utf-8') as error_file:
+                    error_file.write(f"Error: No match code found for folder '{oe_code}'\n")
+                continue
+
+            source_folder = os.path.join(subfolder_path, primary_category)
+            if not os.path.isdir(source_folder):
+                fallback_folder = None
+                for category in categories:
+                    candidate = os.path.join(subfolder_path, category)
+                    if os.path.isdir(candidate):
+                        fallback_folder = candidate
+                        break
+                if fallback_folder is None:
+                    self.log_message(
+                        f"Warning: No category subfolder (preferred '{primary_category}') found in '{subfolder_name}'"
+                    )
                     continue
-
-                white_folder = os.path.join(subfolder_path, "white")
-                if not os.path.exists(white_folder):
-                    self.log_message(f"Warning: No 'white' subfolder found in '{subfolder_name}'")
-                    continue
-
-                files = sorted(
-                    [f for f in os.listdir(white_folder) if f.lower().endswith('.jpg')],
-                    key=lambda f: os.path.getmtime(os.path.join(white_folder, f)),
-                    reverse=True
+                self.log_message(
+                    f"Info: '{primary_category}' not found in '{subfolder_name}', falling back to '{os.path.basename(fallback_folder)}'"
                 )
+                source_folder = fallback_folder
 
-                # 重命名并复制图片
-                for counter, file_name in enumerate(files, start=1):
-                    file_path = os.path.join(white_folder, file_name)
-                    new_file_name = f"{match_code}-{counter}.jpg"
-                    shutil.copy(file_path, os.path.join(batch_folder, new_file_name))
+            files = sorted(
+                [f for f in os.listdir(source_folder) if f.lower().endswith('.jpg')],
+                key=lambda f: os.path.getmtime(os.path.join(source_folder, f)),
+                reverse=True
+            )
+
+            # 重命名并复制图片
+            for counter, file_name in enumerate(files, start=1):
+                file_path = os.path.join(source_folder, file_name)
+                new_file_name = f"{match_code}-{counter}.jpg"
+                shutil.copy(file_path, os.path.join(batch_folder, new_file_name))
 
         # 读取并显示 error.txt 的内容到日志框中
         if os.path.exists(error_file_path):
@@ -421,28 +452,60 @@ class BackgroundRemoverApp:
         """调整图片大小到800x800"""
         try:
             with Image.open(image_path) as img:
-                img = img.resize((800, 800), Image.LANCZOS)
-                img.save(image_path)
-                self.log_message(f"图片已调整为800x800: {image_path}")
+                if img.size != (800, 800):
+                    img = img.resize((800, 800), Image.LANCZOS)
+                    img.save(image_path, quality=95)
+                    self.log_message(f"图片已调整为800x800: {image_path}")
         except Exception as e:
             self.log_message(f"调整图片大小时出错: {e}")
+
+    @staticmethod
+    def load_backgrounds(bg_dir=None):
+        """动态扫描背景目录并返回有序字典 {stem: full_path}
+
+        目录解析顺序：bg_dir 参数 → 环境变量 BG_DIR → ./models/background。
+        若目录不存在或为空，回退生成内存中的 800x800 纯白背景 {"white": PIL.Image}。
+        """
+        supported_exts = ('.png', '.jpg', '.jpeg', '.webp')
+        target_dir = bg_dir or os.getenv("BG_DIR") or os.path.join(os.getcwd(), "models", "background")
+        backgrounds = {}
+
+        if os.path.isdir(target_dir):
+            for filename in sorted(os.listdir(target_dir), key=lambda f: f.lower()):
+                full_path = os.path.join(target_dir, filename)
+                if os.path.isfile(full_path) and filename.lower().endswith(supported_exts):
+                    stem = os.path.splitext(filename)[0]
+                    if stem and stem not in backgrounds:
+                        backgrounds[stem] = full_path
+
+        if not backgrounds:
+            backgrounds["white"] = Image.new("RGBA", (800, 800), (255, 255, 255, 255))
+
+        return backgrounds
 
     @staticmethod
     def composite_image_on_background(bg_path, img_path, output_path, target_size=700):
         """使用PIL将PNG图片居中合成到背景图上
         
         Args:
-            bg_path: 背景图片路径
+            bg_path: 背景图片路径、PIL Image 对象，或 None（自动生成 800x800 纯白背景）
             img_path: 前景PNG图片路径（带透明通道）
             output_path: 输出图片路径
             target_size: 目标尺寸，前景图片会被缩放到这个范围内
         """
-        # 打开背景图片
-        background = Image.open(bg_path).convert('RGBA')
+        # 打开背景图片（支持文件路径或内存 PIL Image）
+        if bg_path is None:
+            background = Image.new("RGBA", (800, 800), (255, 255, 255, 255))
+        elif isinstance(bg_path, Image.Image):
+            background = bg_path.convert("RGBA").copy()
+        else:
+            with Image.open(bg_path) as bg_img:
+                background = bg_img.convert("RGBA")
         bg_width, bg_height = background.size
         
         # 打开前景图片（PNG带透明通道）
-        foreground = Image.open(img_path).convert('RGBA')
+        with Image.open(img_path) as fg_img:
+            foreground = fg_img.convert("RGBA")
         fg_width, fg_height = foreground.size
         
         # 缩放前景图片到目标尺寸（保持宽高比）

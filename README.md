@@ -85,12 +85,12 @@ python background_remover.py
 1. Confirm that you have checked and manually adjusted the image subjects
 2. Click **02.【After checking and manually adjusting image subjects】Compress size and add background** button
 3. The program will:
-   - Compress all PNG images to 700x700 pixels
-   - Add three backgrounds (BAT, TMT, white) to each image
+   - Compress all PNG images to fit within 700x700 pixels
+   - Dynamically discover all background templates (`.png`, `.jpg`, `.jpeg`, `.webp`) in `models/background/` (or the directory set by `BG_DIR`) and composite each subject onto every background as `<name>.<background_stem>.jpg` (falls back to an in-memory 800x800 white background if the directory is empty)
    - Copy original input images to output folder
-   - Use ZBar to recognize barcodes in images
-   - Create corresponding folders and move images based on barcode information
-4. After processing, all images will be organized into subfolders by barcode
+   - Use ZBar to recognize barcodes in original images (automatically skipping generated background-composited variants)
+   - Create corresponding folders and organize images based on barcode information
+4. After processing, all images can be organized into subfolders by barcode
 
 #### Step 03: Batch Convert to Upload Format
 1. Ensure all images are organized in folders (under NewFolder directory)
@@ -98,13 +98,22 @@ python background_remover.py
 3. Click **03.【After organizing all images in folders】Batch convert to upload format** button
 4. Select the matching table TXT file
 5. The program will:
-   - Create BAT, TMT, white subdirectories for each subfolder
-   - Move images to corresponding subdirectories
-   - Compress all images to 800x800 pixels
-   - Create batch upload folder based on images in white directory
+   - Dynamically create category subdirectories for each product subfolder matching the background stems discovered in `models/background/` (e.g., `light_gray`, `studio_gradient`, `white`)
+   - Move each `<name>.<category>.jpg` image into its corresponding category subdirectory and normalize dimensions to 800x800 pixels
+   - Export renamed images from the primary upload category folder (controlled by `PRIMARY_BG_CATEGORY`, defaulting to `white`, or falling back to the first available category folder)
    - Rename images to `Sample Part Code-Number.jpg` format according to matching table
    - Generate `batch_upload_output` folder under NewFolder directory
    - Record unmatched OE codes in error.txt
+
+## Customizing Backgrounds & Environment Variables
+
+`models/background/` works as a zero-config plug-in directory:
+- Drop any `.png`, `.jpg`, `.jpeg`, or `.webp` image into `models/background/` (three neutral studio presets are included out of the box: `white.png`, `light_gray.png`, `studio_gradient.png`).
+- Step 02 automatically composites every extracted subject onto each background using its filename stem as the suffix (`<image>.<stem>.jpg`), and Step 03 automatically creates matching `<stem>/` category folders and routes files into them.
+- **Environment Variables**:
+  - `BG_DIR`: Custom path to the background template directory (default: `models/background/`).
+  - `PRIMARY_BG_CATEGORY`: Background category name exported into `batch_upload_output` in Step 03 (default: `white`; automatically falls back to the first available category folder if not found).
+  - `ZBARIMG_PATH`: Custom path to the `zbarimg` executable (optional; auto-detected from `PATH` or default Windows install location).
 
 ## Project Structure
 
@@ -115,9 +124,9 @@ bgremove-zbar-rename/
 ├── LICENSE                    # MIT License
 ├── .gitignore                 # Git ignore configuration
 ├── models/
-│   ├── background/            # Background image resources
-│   │   ├── BAT.png
-│   │   ├── TMT.jpg
+│   ├── background/            # Dynamic background templates (drop any .png/.jpg/.jpeg/.webp here)
+│   │   ├── light_gray.png
+│   │   ├── studio_gradient.png
 │   │   └── white.png
 │   └── briaai_rmbg/           # BriaAI background removal model
 │       ├── MyConfig.py

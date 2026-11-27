@@ -83,12 +83,12 @@ python background_remover.py
 1. 确认已检查并手动调整好图片主体
 2. 点击 **02.【检查并手动调整图片主体后】压缩尺寸并增加背景** 按钮
 3. 程序将：
-   - 将所有 PNG 图片压缩到 700x700 像素
-   - 为每张图片添加三种背景（BAT、TMT、white）
+   - 将所有 PNG 图片等比压缩至 700x700 像素以内
+   - 自动扫描 `models/background/`（或环境变量 `BG_DIR` 指定的目录）中的所有背景模板（`.png`、`.jpg`、`.jpeg`、`.webp`），按文件名主干为每张主体图生成 `<原名>.<背景名>.jpg`（若目录为空，将自动回退使用内存生成的 800x800 纯白背景）
    - 复制原始输入图片到输出文件夹
-   - 使用 ZBar 识别图片中的条形码
-   - 根据条形码信息创建对应文件夹并移动图片
-4. 处理完成后，将所有图片按条形码分装到对应的子文件夹中
+   - 使用 ZBar 识别原始图片中的条形码（自动跳过已生成的背景合成图）
+   - 根据条形码信息创建对应文件夹并清理已识别的条形码图
+4. 处理完成后，可将图片按条形码整理到对应的子文件夹中
 
 #### 步骤 03：批量更改为上传格式
 1. 确保所有图片已按目录分装好（在 NewFolder 目录下）
@@ -96,13 +96,22 @@ python background_remover.py
 3. 点击 **03.【将所有图片按目录分装好后】批量更改为上传格式** 按钮
 4. 选择匹配表 TXT 文件
 5. 程序将：
-   - 为每个子文件夹创建 BAT、TMT、white 三个子目录
-   - 将图片移动到对应的子目录
-   - 将所有图片压缩到 800x800 像素
-   - 根据 white 目录中的图片创建批量上传文件夹
+   - 根据 `models/background/` 中扫描到的背景文件名，为每个产品子文件夹动态创建对应分类子目录（如 `light_gray`、`studio_gradient`、`white`）
+   - 将 `<原名>.<背景名>.jpg` 移动到对应的分类子目录，并统一调整尺寸为 800x800 像素
+   - 从主上传分类目录（由环境变量 `PRIMARY_BG_CATEGORY` 控制，默认为 `white`，不存在时自动回退至首个可用分类目录）读取图片用于批量导出
    - 按照匹配表重命名图片为 `样品配件编码-序号.jpg` 格式
    - 在 NewFolder 目录下生成 `batch_upload_output` 文件夹
    - 如果有无法匹配的 OE 号，会在 error.txt 中记录
+
+## 自定义背景与环境变量
+
+`models/background/` 支持即插即用的动态背景加载：
+- 只需将任意 `.png`、`.jpg`、`.jpeg` 或 `.webp` 背景图放入 `models/background/` 目录（仓库默认自带 3 张中性影棚背景：`white.png`、`light_gray.png`、`studio_gradient.png`）。
+- 步骤 02 会自动按背景文件名主干合成 `<图片名>.<背景名>.jpg`，步骤 03 会自动按背景名创建对应分类子目录并完成归类。
+- **环境变量配置**：
+  - `BG_DIR`：自定义背景模板目录路径（默认：`models/background/`）。
+  - `PRIMARY_BG_CATEGORY`：步骤 03 导出到 `batch_upload_output` 时使用的主分类目录名称（默认：`white`；若该目录不存在则自动回退到第一个可用分类目录）。
+  - `ZBARIMG_PATH`：自定义 `zbarimg` 可执行文件路径（可选；默认依次从系统 `PATH` 和 Windows 默认安装路径查找）。
 
 ## 项目结构
 
@@ -113,9 +122,9 @@ bgremove-zbar-rename/
 ├── LICENSE                    # MIT 许可证
 ├── .gitignore                 # Git 忽略配置
 ├── models/
-│   ├── background/            # 背景图片资源
-│   │   ├── BAT.png
-│   │   ├── TMT.jpg
+│   ├── background/            # 动态背景模板目录（放入任意 .png/.jpg/.jpeg/.webp 即可生效）
+│   │   ├── light_gray.png
+│   │   ├── studio_gradient.png
 │   │   └── white.png
 │   └── briaai_rmbg/           # BriaAI 背景移除模型
 │       ├── MyConfig.py
