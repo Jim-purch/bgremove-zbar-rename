@@ -105,14 +105,27 @@ class BackgroundRemoverApp:
         if self.model is None:
             try:
                 model_path = os.path.join(os.getcwd(), "models", "briaai_rmbg")
-                self.log_message(f"模型路径: {model_path}")
-                self.model = AutoModelForImageSegmentation.from_pretrained(model_path, local_files_only=True, trust_remote_code=True)
+                weight_files = ("pytorch_model.bin", "model.safetensors")
+                has_local_weights = any(
+                    os.path.isfile(os.path.join(model_path, fname)) for fname in weight_files
+                )
+                if has_local_weights:
+                    self.log_message(f"正在从本地加载模型: {model_path}")
+                    self.model = AutoModelForImageSegmentation.from_pretrained(
+                        model_path, local_files_only=True, trust_remote_code=True
+                    )
+                else:
+                    self.log_message("本地未找到模型权重文件，正在从 Hugging Face 下载 briaai/RMBG-1.4 ...")
+                    self.model = AutoModelForImageSegmentation.from_pretrained(
+                        "briaai/RMBG-1.4", trust_remote_code=True
+                    )
                 self.model.to("cpu")
                 self.progress_label.config(text="模型加载成功")
                 self.log_message("模型加载成功。")
             except Exception as e:
                 messagebox.showerror("错误", f"模型加载失败: {e}")
                 self.log_message(f"模型加载失败: {e}")
+                self.stop_processing()
                 return
 
         image_files = [f for f in os.listdir(input_folder) if f.lower().endswith(('.png', '.jpg', '.jpeg'))]
@@ -230,9 +243,15 @@ class BackgroundRemoverApp:
         self.log_message("开始处理条形码识别...")
 
         def decode_barcode(image_path):
-            zbarimg_path = r"C:\Program Files (x86)\ZBar\bin\zbarimg.exe"
+            zbarimg_path = os.getenv("ZBARIMG_PATH") or shutil.which("zbarimg") or r"C:\Program Files (x86)\ZBar\bin\zbarimg.exe"
             try:
-                result = subprocess.run([zbarimg_path, image_path], capture_output=True, text=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+                result = subprocess.run(
+                    [zbarimg_path, image_path],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
                 output = result.stdout.strip()
                 if output:
                     barcode_data = output.split(":")[-1].strip()
@@ -351,15 +370,15 @@ class BackgroundRemoverApp:
                         elif "white" in image_file:
                             shutil.move(image_path, os.path.join(subfolder_path, "white", image_file))
 
-        # 创建红T批量上传照片-8 文件夹
-        batch_folder = os.path.join(new_folder_path, "红T批量上传照片-8")
+        # 创建批量上传输出文件夹
+        batch_folder = os.path.join(new_folder_path, "batch_upload_output")
         if os.path.exists(batch_folder):
             shutil.rmtree(batch_folder)
         os.mkdir(batch_folder)
 
         # 执行文件重命名和复制操作
         for subfolder_name in os.listdir(new_folder_path):
-            if subfolder_name != "红T批量上传照片-8":
+            if subfolder_name != "batch_upload_output":
                 subfolder_path = os.path.join(new_folder_path, subfolder_name)
                 oe_code = subfolder_name
 

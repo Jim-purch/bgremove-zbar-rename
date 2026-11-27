@@ -45,7 +45,7 @@ cd bgremove-zbar-rename
 
 ### 3. 安装 Python 依赖
 ```bash
-pip install torch torchvision transformers pillow numpy
+pip install -r requirements.txt
 ```
 
 **注意**：PyTorch 安装可能需要根据你的 CUDA 版本选择合适的版本。访问 [PyTorch 官网](https://pytorch.org/get-started/locally/) 获取安装命令。
@@ -101,7 +101,7 @@ python background_remover.py
    - 将所有图片压缩到 800x800 像素
    - 根据 white 目录中的图片创建批量上传文件夹
    - 按照匹配表重命名图片为 `样品配件编码-序号.jpg` 格式
-   - 在 NewFolder 目录下生成 `红T批量上传照片-8` 文件夹
+   - 在 NewFolder 目录下生成 `batch_upload_output` 文件夹
    - 如果有无法匹配的 OE 号，会在 error.txt 中记录
 
 ## 项目结构
@@ -109,6 +109,8 @@ python background_remover.py
 ```
 bgremove-zbar-rename/
 ├── background_remover.py      # 主程序入口
+├── requirements.txt           # Python 依赖列表
+├── LICENSE                    # MIT 许可证
 ├── .gitignore                 # Git 忽略配置
 ├── models/
 │   ├── background/            # 背景图片资源
@@ -137,7 +139,7 @@ bgremove-zbar-rename/
 ## 注意事项
 
 ### 安装注意事项
-- **ZBar 安装路径**：程序默认使用 `C:\Program Files (x86)\ZBar\bin\zbarimg.exe`，如果安装在其他位置，需要修改代码中的路径
+- **ZBar 安装路径**：程序会自动按以下顺序查找 `zbarimg`：环境变量 `ZBARIMG_PATH` → 系统 `PATH` → Windows 默认路径 `C:\Program Files (x86)\ZBar\bin\zbarimg.exe`。如安装在自定义路径，可通过设置 `ZBARIMG_PATH` 环境变量指定。
 - **PyTorch 版本**：建议根据显卡 CUDA 版本选择合适的 PyTorch 版本，以提高处理速度
 - **模型文件**：首次运行时，如果模型文件缺失，程序会尝试从 Hugging Face 自动下载（需要网络连接）
 

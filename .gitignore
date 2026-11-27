@@ -31,6 +31,7 @@ Thumbs.db
 *.tmp
 *.temp
 *.txt
+!requirements.txt
 
 # 大模型文件
 models/briaai_rmbg/*.bin
